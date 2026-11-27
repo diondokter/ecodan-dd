@@ -80,7 +80,7 @@ device Ecodan {
         Z2: 1,
     },
 
-    command UpdateSettings {
+    command SetUpdateSettings {
         address: 0x41_32,
         fields-in: fieldset _ {
             size-bytes: 15,
@@ -123,7 +123,7 @@ device Ecodan {
         }
     },
 
-    command ControllerSettings {
+    command SetControllerSettings {
         address: 0x41_34,
         fields-in: fieldset _ {
             size-bytes: 15,
@@ -150,7 +150,7 @@ device Ecodan {
         },
     },
 
-    command RoomSettings {
+    command SetRoomSettings {
         address: 0x41_35,
         fields-in: fieldset _ {
             size-bytes: 15,
@@ -166,5 +166,33 @@ device Ecodan {
             },
             field zone_setpoint[Zone stride 16] 39:24 -> _ as float16,
         },
-    }
+    },
+
+    command GetTimeAndDate {
+        address: 0x42_01,
+        fields-out: fieldset _ {
+            size-bytes: 8,
+
+            field year 7:0,
+            field month 15:8,
+            field day 23:16,
+            field hour 31:24,
+            field minute 39:32,
+            field second 47:40,
+            /// firmware version hex (first part)
+            field f1 55:48,
+            /// firmware version hex (second part)
+            field f2 63:56,
+        }
+    },
+
+    command GetDefrostState{
+        address: 0x42_02,
+        fields-out: fieldset _ {
+            size-bytes: 3,
+
+            field master[Zone stride 8] 7:0,
+            field defrost_active 23:16,
+        }
+    },
 }

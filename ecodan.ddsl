@@ -1,0 +1,170 @@
+device Ecodan {
+    command-address-type: u16,
+    default-byte-order: BE,
+    default-access: RW,
+
+    /// A float value made from a u16 (bytes 0-1) and a remainder (byte 2) which is divided by 100
+    /// 
+    /// ```rust
+    /// let val = (base & 0xFFFF00 >> 8) as f32 + (base & 0xFF) as f32 / 100.0;
+    /// ```
+    extern float24 -> u32 {
+        size-bits: 24,
+        infallible: allow,
+    },
+
+    /// A big float value made from a u16 (bytes 1-2) which is divided by 100 and a remainder (byte 0)
+    /// 
+    /// ```rust
+    /// let val = (base & 0xFFFF) as f32 * 100.0 + (base >> 16 & 0xFF) as f32;
+    /// ```
+    extern float24_v2 -> u32 {
+        size-bits: 24,
+        infallible: allow,
+    },
+
+    /// A float based on a u16 divided by 100
+    /// 
+    /// ```rust
+    /// let val = base as f32 / 100.0;
+    /// ```
+    extern float16 -> u16 {
+        size-bits: 16,
+        infallible: allow,
+    },
+
+    /// A signed float based on an i16 divided by 100
+    /// 
+    /// ```rust
+    /// let val = base as f32 / 100.0;
+    /// ```
+    extern float16s -> i16 {
+        size-bits: 16,
+        infallible: allow,
+    },
+
+    /// A single-byte float with a correction of 40.0
+    /// 
+    /// ```rust
+    /// let val = (base as f32 / 2.0) - 40.0;
+    /// ```
+    extern float8_corr40 -> u8 {
+        size-bits: 8,
+        infallible: allow,
+    },
+
+    /// A single-byte float
+    /// 
+    /// ```rust
+    /// let val = (base as f32 - 40.0) / 2.0;
+    /// ```
+    extern float8_v2 -> u8 {
+        size-bits: 8,
+        infallible: allow,
+    },
+
+    /// https://github.com/gekkekoe/esphome-ecodan-hp/blob/6834b46db76b5437743fbbad7e2ef2e128bd2189/components/ecodan/proto.h#L386-L416
+    extern float8_v3 -> u8 {
+        size-bits: 8,
+        infallible: allow,
+    },
+
+    /// https://github.com/gekkekoe/esphome-ecodan-hp/blob/6834b46db76b5437743fbbad7e2ef2e128bd2189/components/ecodan/proto.h#L418-L438
+    extern float8_v4 -> u8 {
+        size-bits: 8,
+        infallible: allow,
+    },
+
+    enum Zone {
+        Z1: 0,
+        Z2: 1,
+    },
+
+    command UpdateSettings {
+        address: 0x41_32,
+        fields-in: fieldset _ {
+            size-bytes: 15,
+
+            // masks
+            field system_power_mask 0,
+            field hot_water_mode_mask 2,
+            field heating_control_mode_zone_mask[Zone stride 1] 3,
+            field hot_water_setpoint_mask 5,
+            field zone_setpoint_mask[Zone stride 2] 7,
+            field mrc_prohibit_mask 11,
+
+            // data
+            field system_power 23:16 -> _ as enum _ {
+                Standby: 0x00,
+                PowerOn: default 0x01,
+            },
+            field hot_water_mode 31:24 -> _ as enum _ {
+                Normal: 0x00,
+                Eco: default 0x01,
+            },
+            field heating_control_mode_zone[2 stride 1] 47:40 -> _ as try enum _ {
+                HeatingTemperatureMode: 0,
+                HeatingFlowControlMode: 1,
+                HeatingCompensationCurveMode: 2,
+                CoolingTemperatureMode: 3,
+                CoolingFlowControlMode: 4,
+                DryUp: 5,
+            },
+            field hot_water_setpoint 71:56 -> _ as float16,
+            field zone_setpoint[Zone stride 16] 87:72 -> _ as float16,
+            /// MRC Prohibit command must NOT be written to Shizuoka designed models
+            field mrc_prohibit 119:104 -> _ as try enum _ {
+                DisableProhibits: 0,
+                FunctionSetProhibit: 0x04,
+                SettingTemperatureProhibit: 0x10,
+                RunningModeProhibit: 0x20,
+                SystemOnOffProhibit: 0x40,
+            }
+        }
+    },
+
+    command ControllerSettings {
+        address: 0x41_34,
+        fields-in: fieldset _ {
+            size-bytes: 15,
+
+            // masks
+            field hot_water_force_mask 0,
+            field holiday_mode_mask 1,
+            /// Only When in "Server Control Mode"
+            field dhw_inhibit_mask 2,
+            /// Only When in "Server Control Mode"
+            field heating_zone_inhibit_mask[Zone stride 2] 3,
+            /// Only When in "Server Control Mode"
+            field cooling_zone_inhibit_mask[Zone stride 2] 4,
+            /// Only When in "Server Control Mode"
+            field server_control_mode_mask 7,
+
+            // data
+            field hot_water_force 16,
+            field holiday_mode 24,
+            field dhw_inhibit 32,
+            field heating_zone_inhibit[Zone stride 16] 40,
+            field cooling_zone_inhibit[Zone stride 16] 48,
+            field server_control_mode 72,
+        },
+    },
+
+    command RoomSettings {
+        address: 0x41_35,
+        fields-in: fieldset _ {
+            size-bytes: 15,
+
+            // masks
+            field room_mode_mask 0,
+            field zone_setpoint_mask[Zone stride 2] 1,
+
+            // data
+            field room_mode 16 -> _ as enum _ {
+                Cooling: 0,
+                Heating: 1,
+            },
+            field zone_setpoint[Zone stride 16] 39:24 -> _ as float16,
+        },
+    }
+}

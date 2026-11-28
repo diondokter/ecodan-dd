@@ -43,6 +43,16 @@ device Ecodan {
         infallible: allow,
     },
 
+    /// A float based on a u16 divided by 10
+    /// 
+    /// ```rust
+    /// let val = base as f32 / 10.0;
+    /// ```
+    extern float16_10 -> u16 {
+        size-bits: 16,
+        infallible: allow,
+    },
+
     /// A single-byte float with a correction of 40.0
     /// 
     /// ```rust
@@ -61,6 +71,18 @@ device Ecodan {
     extern float8_v2 -> u8 {
         size-bits: 8,
         infallible: allow,
+    },
+
+    /// https://github.com/gekkekoe/esphome-ecodan-hp/blob/23155ddd57f4607eb06c963ff3d18fb9bbab0606/components/ecodan/response.cpp#L38-L44
+    /// With open_max=11 & short_min=226
+    extern thermistor_temperature_11_226 -> u32 {
+        size-bits: 24,
+    },
+
+    /// https://github.com/gekkekoe/esphome-ecodan-hp/blob/23155ddd57f4607eb06c963ff3d18fb9bbab0606/components/ecodan/response.cpp#L38-L44
+    /// With open_max=2 & short_min=238
+    extern thermistor_temperature_02_238 -> u32 {
+        size-bits: 24,
     },
 
     /// https://github.com/gekkekoe/esphome-ecodan-hp/blob/6834b46db76b5437743fbbad7e2ef2e128bd2189/components/ecodan/proto.h#L386-L416
@@ -186,13 +208,133 @@ device Ecodan {
         }
     },
 
-    command GetDefrostState{
+    command GetDefrostState {
         address: 0x42_02,
         fields-out: fieldset _ {
             size-bytes: 3,
 
             field master[Zone stride 8] 7:0,
             field defrost_active 23:16,
+        }
+    },
+
+    command GetErrorState {
+        address: 0x42_03,
+        fields-out: fieldset _ {
+            size-bytes: 8,
+
+            field refrigerant_error_c 7:0,
+            field fault_code_numeric 23:8,
+            field fault_code_letters 39:24,
+            field multi_zone_status 63:56 -> _ as try enum _ {
+                Idle: 0,
+                Both: 1,
+                Z1Only: 2,
+                Z2Only: 3,
+            }
+        }
+    },
+
+    command GetCompressorFrequency {
+        address: 0x42_04,
+        fields-out: fieldset _ {
+            size-bytes: 1,
+            field frequency 7:0,
+        }
+    },
+
+    command GetDHWState {
+        address: 0x42_05,
+        fields-out: fieldset _ {
+            size-bytes: 7,
+            /// Value of 7 when in Hot Water on Temp Drop Mode
+            field DE 39:32,
+            field heat_source 47:40 -> _ as try enum _ {
+                heatpump: 0,
+                immersion_heater: 1,
+                booster_heater: 2,
+                booster_heater_and_immersion_heater: 3,
+                boiler: 4,
+            },
+            field dhw_stage 55:48 -> _ as try enum _ {
+                Normal: 0,
+                HPPhase: 1,
+                HeaterPhase: 2,
+            },
+        }
+    },
+
+    command GetHeatingPower {
+        address: 0x42_07,
+        fields-out: fieldset _ {
+            size-bytes: 12,
+            /// In `kW`, rounded down (0 = 0-1kW, 1 = 1-2kW, 2 = 2-3kW etc.)
+            field input_power 31:24,
+            /// In `kW`, rounded to nearest
+            field heater_power 47:40,
+            /// In `kW` 'increasing' (FTC6+)
+            field total_input_power 95:80 -> _ as float16_10,
+        }
+    },
+
+    command GetTemperatureConfig {
+        address: 0x42_09,
+        fields-out: fieldset _ {
+            size-bytes: 13,
+            field zone_target_room_temperature[Zone stride 16] 15:0 -> _ as float16,
+            field zone_target_flow_temperature[Zone stride 16] 47:32 -> _ as float16,
+            field legionella_prevention_setpoint 79:64 -> _ as float16,
+            field dhw_temperature_drop 87:80 -> _ as float8_v2,
+            field maximum_flow_temperature 95:88 -> _ as float8_v2,
+            field minimum_flow_temperature 103:96 -> _ as float8_v2,
+        }
+    },
+
+    command GetShTemperatureState {
+        address: 0x42_0B,
+        fields-out: fieldset _ {
+            size-bytes: 13,
+            /// `0xF0XX` seems to be a sentinel value for "not reported in the current system"
+            field zone_temperature[Zone stride 16] 15:0 -> _ as float16,
+            field refrigerant_temperature 71:56 -> _ as float16s,
+            /// FTC6
+            field unknown_temperature 79:72 -> _ as float8_corr40,
+            field outside_temperature 87:80 -> _ as float8_corr40,
+        }
+    },
+
+    command GetTemperatureStateA {
+        address: 0x42_0C,
+        fields-out: fieldset _ {
+            size-bytes: 12,
+            field hp_feed_temperature 23:0 -> _ as try thermistor_temperature_11_226,
+            field hp_return_temperature 47:24 -> _ as try thermistor_temperature_11_226,
+            /// (THW5 or THW5B)
+            field dhw_feed_temperature 71:48 -> _ as try thermistor_temperature_11_226,
+            /// (THW5A if installed)
+            field dhw_return_temperature 95:72 -> _ as try thermistor_temperature_11_226,
+        }
+    },
+
+    command GetTemperatureStateB {
+        address: 0x42_0D,
+        fields-out: fieldset _ {
+            size-bytes: 12,
+            /// (Where THW6 installed for zone 1 or THW8 for zone 2)
+            field zone_flow_temperature[Zone stride 48] 23:0 -> _ as try thermistor_temperature_11_226,
+            /// (Where THW7 is installed for zone 1 or THW9 for zone 2)
+            field zone_return_temperature[Zone stride 48] 47:24 -> _ as try thermistor_temperature_11_226,
+        }
+    },
+
+    command GetTemperatureStateC {
+        address: 0x42_0E,
+        fields-out: fieldset _ {
+            size-bytes: 6,
+            /// (Where THWB1 installed)
+            field boiler_flow_temperature 23:0 -> _ as try thermistor_temperature_02_238,
+            /// (Where THWB2 is installed)
+            field boiler_return_temperature 47:24 -> _ as try thermistor_temperature_02_238,
         }
     },
 }

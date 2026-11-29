@@ -63,6 +63,26 @@ device Ecodan {
         infallible: allow,
     },
 
+    /// A single-byte float with a correction of 39.0
+    /// 
+    /// ```rust
+    /// let val = (base as f32 / 2.0) - 39.0;
+    /// ```
+    extern float8_corr39 -> u8 {
+        size-bits: 8,
+        infallible: allow,
+    },
+
+    /// A single-byte float with a correction of 39.0
+    /// 
+    /// ```rust
+    /// let val = base - 40;
+    /// ```
+    extern int8_corr40 -> u8 {
+        size-bits: 8,
+        infallible: allow,
+    },
+
     /// A single-byte float
     /// 
     /// ```rust
@@ -84,6 +104,12 @@ device Ecodan {
     extern thermistor_temperature_02_238 -> u32 {
         size-bits: 24,
     },
+    /// Different than the other thermistors.
+    /// https://github.com/gekkekoe/esphome-ecodan-hp/blob/23155ddd57f4607eb06c963ff3d18fb9bbab0606/components/ecodan/response.cpp#L261-L269
+    /// With open_max=0 & short_min=231
+    extern thermistor_temperature_00_231 -> u32 {
+        size-bits: 24,
+    },
 
     /// https://github.com/gekkekoe/esphome-ecodan-hp/blob/6834b46db76b5437743fbbad7e2ef2e128bd2189/components/ecodan/proto.h#L386-L416
     extern float8_v3 -> u8 {
@@ -94,6 +120,12 @@ device Ecodan {
     /// https://github.com/gekkekoe/esphome-ecodan-hp/blob/6834b46db76b5437743fbbad7e2ef2e128bd2189/components/ecodan/proto.h#L418-L438
     extern float8_v4 -> u8 {
         size-bits: 8,
+        infallible: allow,
+    },
+
+    /// A normal int, except with inverted endianness
+    extern int16_v2 -> i16 {
+        size-bits: 16,
         infallible: allow,
     },
 
@@ -337,4 +369,232 @@ device Ecodan {
             field boiler_return_temperature 47:24 -> _ as try thermistor_temperature_02_238,
         }
     },
+
+    command GetTemperatureStateD {
+        address: 0x42_0F,
+        fields-out: fieldset _ {
+            size-bytes: 14,
+            /// (Where THW10 installed)
+            /// FTC6+
+            field mixing_tank_temperature 23:0 -> _ as try thermistor_temperature_02_238,
+            /// FTC6+
+            field refrigerant_condensing_temperature 47:24 -> _ as try thermistor_temperature_00_231,
+
+            /// FTC7+
+            /// Outdoor unit Discharge temp 
+            field TH4 55:48,
+            /// FTC7+
+            /// Outdoor unit Liquid pipe 1 temp 
+            field TH3 63:56 -> _ as float8_corr39,
+            /// FTC7+
+            /// Outdoor unit Two phase pipe temp 
+            field TH6 71:64 -> _ as float8_corr39,
+            /// FTC7+
+            /// Outdoor unit Suction temp 
+            field TH32 79:72 -> _ as float8_corr39,
+            /// FTC7+
+            /// Outdoor unit Heat sink temp 
+            field TH8 87:80 -> _ as int8_corr40,
+            /// FTC7+
+            /// Outdoor unit Compressor surface temp 
+            field TH33 95:88 -> _ as int8_corr40,
+            /// FTC7+
+            /// Superheat 
+            field SH 103:96,
+            /// FTC7+
+            /// Subcool 
+            field SC 111:104 -> _ as float8_corr39,
+        }
+    },
+
+    command GetExternalState {
+        address: 0x42_10,
+        fields-out: fieldset _ {
+            size-bytes: 3,
+            field in1_thermostat_request 0,
+            field in6_thermostat_request 8,
+            field in5_thermostat_request 16,
+        }
+    },
+
+    /// FTC6 only?
+    command GetDipSwitches {
+        address: 0x42_11,
+        fields-out: fieldset _ {
+            size-bytes: 13,
+            field switch[7 stride 16] 7:0,
+        }
+    },
+
+    command GetActiveTime {
+        address: 0x42_13,
+        fields-out: fieldset _ {
+            size-bytes: 5,
+            field compressor_on 0,
+            field run_hours 39:16 -> _ as float24_v2,
+        }
+    },
+
+    command GetFlowRate {
+        address: 0x42_14,
+        fields-out: fieldset _ {
+            size-bytes: 12,
+            field booster_active[2 stride 8] 8,
+            field immersion_active 32,
+            field flow_rate 95:88, // Docs say 87:80, but the associated code says this
+        }
+    },
+
+    command GetPumpStatusA {
+        address: 0x42_15,
+        fields-out: fieldset _ {
+            size-bytes: 11,
+            field water_pump_active 0,
+            field pump_pwm 15:8,
+            field pump_feedback 23:16,
+            field water_pump_2_active 24,
+            field water_pump_3_active 32,
+            field three_way_valve_1_active 40,
+            field three_way_valve_2_active 48,
+            field mixing_valve_step 73:72 -> _ as enum _ {
+                Idle: 0,
+                Closing: 1,
+                Opening: 2,
+                Closed: 3,
+            },
+            field mixing_valve_status 87:80,
+        }
+    },
+
+    command GetPumpStatusB {
+        address: 0x42_16,
+        fields-out: fieldset _ {
+            size-bytes: 11,
+            field water_pump_active 0,
+        }
+    },
+
+    command GetModeFlagsA {
+        address: 0x42_26,
+        fields-out: fieldset _ {
+            size-bytes: 14,
+            field power 16 -> _ as enum _ {
+                Standby: 0,
+                On: 1,
+            },
+            field operation_mode 31:24 -> _ as try enum _ {
+                Off: 0,
+                HotWaterOn: 1,
+                HeatingOn: 2,
+                FrostProtect: 5,
+                Legionella: 6,
+            },
+            field hot_water_mode 32 -> _ as hot_water_mode,
+            field zone_operation_mode[Zone stride 8] 47:40 -> _ as try enum _ {
+                Temperature: 0,
+                FlowControl: 1,
+                CompensationCurve: 2,
+            },
+            field dhw_flow_setpoint 71:56 -> _ as float16,
+            field heating_flow_setpoint 87:72 -> _ as float16,
+            field radiator_flow_setpoint 103:88 -> _ as float16,
+            field mrc_function 106,
+            field mrc_temperature 108,
+            field mrc_running_mode 109,
+            field mrc_system_on_off 110,
+        }
+    },
+
+    command GetModeFlagsB {
+        address: 0x42_28,
+        fields-out: fieldset _ {
+            size-bytes: 10,
+            field dhw_forced_active 16,
+            field holiday_mode 24,
+            field prohibit_dhw 32,
+            field prohibit_heating[Zone stride 16] 40,
+            field prohibit_cooling[Zone stride 16] 48,
+            field server_control 72,
+        }
+    },
+
+    command GetThermostats {
+        address: 0x42_29,
+        fields-out: fieldset _ {
+            size-bytes: 7,
+            field heating_cooling 16 -> _ as enum _ {
+                Heating: 0,
+                Cooling: 1,
+            },
+            field zone_temperature[Zone stride 16] 39:24 -> _ as float16,
+        }
+    },
+
+    command GetConsumedEnergy {
+        address: 0x42_A1,
+        fields-out: fieldset EnergyStats {
+            size-bytes: 12,
+            field year 7:0,
+            field month 15:8,
+            field day 23:16,
+            field heat 47:24 -> _ as float24,
+            field cool 71:48 -> _ as float24,
+            field dhw 95:72 -> _ as float24,
+        }
+    },
+
+    command GetDeliveredEnergy {
+        address: 0x42_A2,
+        fields-out: EnergyStats,
+    },
+
+    command GetServiceRequestCode {
+        address: 0x42_A3,
+        fields-out: fieldset _ {
+            size-bytes: 5,
+            field request_code 15:0 -> _ as enum _ {
+                UNKNOWN: catch-all _,
+                COMPRESSOR_STARTS: 3,
+                TH4_DISCHARGE_TEMP: 4,
+                TH3_LIQUID_PIPE1_TEMP: 5,
+                TH6_2_PHASE_PIPE_TEMP: 7,
+                TH32_SUCTION_PIPE_TEMP: 8,
+                TH8_HEAT_SINK_TEMP: 10,
+                TH33_SURFACE_TEMP: 11,
+                DISCHARGE_SUPERHEAT: 12,
+                SUB_COOL: 13,
+                FAN_SPEED: 19,
+                NONE: 0x7fff,
+            },
+            field value 39:24 -> _ as int16_v2,
+        },
+    },
+
+    command GetHardwareConfiguration {
+        address: 0x42_C9,
+        fields-out: fieldset _ {
+            size-bytes: 10,
+            /// BCD
+            field protocol_version 7:0,
+            field model_version 23:16,
+            field supply_capacity 39:32,
+            field ftc_version 47:40 -> _ as try enum _ {
+                FTC2B: 0, 
+                FTC4: 1, 
+                FTC5: 2, 
+                FTC6: 3, 
+                FTC7: 5, 
+                CAHV1A: 128, 
+                CAHV1B: 129, 
+                CRHV1A: 130, 
+                CRHV1B: 131, 
+                EAHV1A: 132, 
+                EAHV1B: 133, 
+                QAHV1A: 134, 
+                QAHV1B: 135, 
+                PWFY1: 144,
+            },
+            field refrigerant_code 79:72,
+        }
+    }
 }
